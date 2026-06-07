@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Petinju Sejak Dini - Total Fix</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #111;
+            color: white;
+            font-family: Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            user-select: none;
+        }
+
+        h1 {
+            margin: 5px 0;
+            color: #ff0055;
+            text-shadow: 2px 2px #000;
+            font-size: 24px;
+        }
+
+        #game-container {
+            position: relative;
+            border: 4px solid #fff;
+            background: #000;
+            border-radius: 8px;
+        }
+
+        canvas {
+            background: linear-gradient(to bottom, #1a2a6c, #b21f1f, #fdbb2d);
+            display: block;
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            right: 10px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 14px;
+            font-weight: bold;
+            pointer-events: none;
+            text-shadow: 2px 2px 2px #000;
+        }
+
+        .box {
+            background: rgba(0,0,0,0.7);
+            padding: 5px 10px;
+            border-radius: 4px;
+            border: 1px solid #444;
+        }
+
+        #start-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.9);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 5;
+        }
+
+        .main-btn {
+            padding: 15px 35px;
+            font-size: 20px;
+            background: #ff0055;
+            color: white;
+            border: none;
+            cursor: pointer;
+            font-weight: bold;
+            border-radius: 30px;
+            box-shadow: 0 4px 10px rgba(255,0,85,0.4);
+        }
+
+        .main-btn:hover { background: #ff3377; }
+
+        /* Panel Tombol Kontrol di Bawah Game */
+        #control-panel {
+            margin-top: 15px;
+            display: flex;
+            gap: 20px;
+            width: 100%;
+            max-width: 800px;
+            justify-content: center;
+        }
+
+        .ctrl-btn {
+            padding: 15px 25px;
+            font-size: 18px;
+            font-weight: bold;
+            background: #333;
+            color: white;
+            border: 2px solid #555;
+            border-radius: 8px;
+            cursor: pointer;
+            touch-action: manipulation;
+        }
+
+        .ctrl-btn:active {
+            background: #ff0055;
+            border-color: #fff;
+        }
+
+        #pukul-btn {
+            background: #cc0044;
+            padding: 15px 40px;
+        }
+        
+        #pukul-btn:active {
+            background: #ff0055;
+        }
+
+        #info-text {
+            margin-top: 5px;
+            font-size: 12px;
+            color: #aaa;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>🥊 Petinju Sejak Dini 🥊</h1>
+
+    <div id="game-container">
+        <!-- Layar Start -->
+        <div id="start-screen">
+            <h2 style="margin-bottom: 20px; color: #ffff00;">Gunakan Botol Hijau Andalanmu!</h2>
+            <button id="start-btn" class="main-btn">MULAI GAME</button>
+        </div>
+
+        <!-- Indikator Nyawa & Level -->
+        <div id="ui-layer">
+            <div class="box" id="p-hp" style="color: #00ffcc;">Darah Kita: 100</div>
+            <div class="box" id="p-lvl" style="color: #ffff00;">Level: 1/10</div>
+            <div class="box" id="e-hp" style="color: #ff4d4d;">Musuh: Menunggu...</div>
+        </div>
+
+        <!-- Layar Canvas Game (Tinggi dinaikkan agar badan terlihat jelas) -->
+        <canvas id="gameCanvas" width="800" height="450"></canvas>
+    </div>
+
+    <!-- TOMBOL KONTROL DI LAYAR (Bisa diklik pakai mouse atau disentuh di HP) -->
+    <div id="control-panel">
+        <button class="ctrl-btn" id="left-btn">◀ KIRI (A)</button>
+        <button class="ctrl-btn" id="right-btn">KANAN (D) ▶</button>
+        <button class="ctrl-btn" id="pukul-btn">💥 PUKUL (SPASI / F) 💥</button>
+    </div>
+
+    <div id="info-text">
+        *Bisa bermain menggunakan tombol di atas, atau menggunakan Keyboard (A/D/Spasi/F)
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const startScreen = document.getElementById('start-screen');
+        const startBtn = document.getElementById('start-btn');
+
+        // Sound Generator otomatis tanpa file mp3 luar
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playAudio(freq, dur, type) {
+            try {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + dur);
+                osc.start();
+                osc.stop(audioCtx.currentTime + dur);
+            } catch(e) {}
+        }
+
+        // Musuh Level 1-10
+        const daftarMusuh = [
+            {nama: "Bocil Kompleks", hp: 60, speed: 1.3, damage: 0.6, warna: "#e67e22"},
+            {nama: "Kucing Oren Bar-Bar", hp: 80, speed: 1.8, damage: 1.0, warna: "#d35400"},
+            {nama: "Kang Parkir Liar", hp: 110, speed: 1.2, damage: 1.5, warna: "#7f8c8d"},
+            {nama: "Kang Bakso Intel", hp: 140, speed: 1.6, damage: 2.0, warna: "#34495e"},
+            {nama: "Preman Pasar Pagi", hp: 180, speed: 2.0, damage: 2.5, warna: "#8e44ad"},
+            {nama: "Ketua Tawuran", hp: 220, speed: 2.4, damage: 3.2, warna: "#c0392b"},
+            {nama: "Anak Punk Jalanan", hp: 270, speed: 2.7, damage: 4.0, warna: "#16a085"},
+            {nama: "Pesulap Merah Palsu", hp: 320, speed: 3.0, damage: 4.8, warna: "#962d2d"},
+            {nama: "Guru BK Killer", hp: 400, speed: 3.3, damage: 5.5, warna: "#27ae60"},
+            {nama: "DEWA BOTAK (BOSS)", hp: 550, speed: 3.6, damage: 7.0, warna: "#111111"}
+        ];
+
+        let level = 1;
+        let gameAktif = false;
+
+        // Karakter Kita (Si Botak) - Posisi Y dinaikkan agar badannya muncul full
+        const player = {
+            x: 150,
+            y: 260, // Posisi berdiri agar pas di atas lantai aspal
+            w: 50,
+            h: 90,
+            speed: 6,
+            hp: 100,
+            isPukul: false,
+            pukulTimer: 0,
+            arah: 'right'
+        };
+
+        // Musuh
+        let enemy = { x: 600, y: 260, w: 50, h: 90, hp: 60, nama: "", speed: 1, damage: 1, warna: "#e67e22" };
+
+        // Handle Input Keyboard
+        const tombolDitekan = {};
+        window.addEventListener('keydown', (e) => {
+            tombolDitekan[e.code] = true;
+            if (e.code === "Space") e.preventDefault(); // cegah layar goyang
+            
+            if ((e.code === "Space" || e.code === "KeyF") && gameAktif) {
+                pukulLawan();
+            }
+        });
+        window.addEventListener('keyup', (e) => {
+            tombolDitekan[e.code] = false;
+        });
+
+        // Handle Input Tombol Virtual di Layar
+        document.getElementById('left-btn').addEventListener('mousedown', () => tombolDitekan['KeyA'] = true);
+        document.getElementById('left-btn').addEventListener('mouseup', () => tombolDitekan['KeyA'] = false);
+        document.getElementById('left-btn').addEventListener('touchstart', (e) => { e.preventDefault(); tombolDitekan['KeyA'] = true; });
+        document.getElementById('left-btn').addEventListener('touchend', () => tombolDitekan['KeyA'] = false);
+
+        document.getElementById('right-btn').addEventListener('mousedown', () => tombolDitekan['KeyD'] = true);
+        document.getElementById('right-btn').addEventListener('mouseup', () => tombolDitekan['KeyD'] = false);
+        document.getElementById('right-btn').addEventListener('touchstart', (e) => { e.preventDefault(); tombolDitekan['KeyD'] = true; });
+        document.getElementById('right-btn').addEventListener('touchend', () => tombolDitekan['KeyD'] = false);
+
+        document.getElementById('pukul-btn').addEventListener('click', () => {
+            if (gameAktif) pukulLawan();
+        });
+
+        // Klik Mulai Game
+        startBtn.addEventListener('click', () => {
+            audioCtx.resume();
+            startScreen.style.display = 'none';
+            gameAktif = true;
+            level = 1;
+            player.hp = 100;
+            muatLevel();
+            loopGame();
+        });
+
+        function muatLevel() {
+            let data = daftarMusuh[level - 1];
+            player.x = 150;
+            enemy.x = 600;
+            enemy.nama = data.nama;
+            enemy.hp = data.hp;
+            enemy.speed = data.speed;
+            enemy.damage = data.damage;
+            enemy.warna = data.warna;
+            perbaruiUI();
+        }
+
+        function perbaruiUI() {
+            document.getElementById('p-hp').innerText = `Darah Kita: ${Math.max(0, Math.ceil(player.hp))}`;
+            document.getElementById('p-lvl').innerText = `Level: ${level}/10`;
+            document.getElementById('e-hp').innerText = `${enemy.nama} HP: ${Math.max(0, Math.ceil(enemy.hp))}`;
+        }
+
+        // FUNGSI MEMUKUL JAMINAN KENA
+        function pukulLawan() {
+            if (player.isPukul) return; // kalau lagi mukul, tidak bisa spam berlebih
+
+            player.isPukul = true;
+            player.pukulTimer = 10; // Durasi animasi sabetan botol
+            playAudio(220, 0.08, 'triangle'); // Bunyi ayunan botol
+
+            // Jangkauan pukul diperlebar (100 pixel) biar gampang kena musuh
+            let jangkauanPukul = 100;
+            let areaPukulX = player.arah === 'right' ? player.x + player.w : player.x - jangkauanPukul;
+
+            // Deteksi tabrakan area pukul dengan badan musuh
+            let hitKena = (enemy.x + enemy.w > areaPukulX) && (enemy.x < areaPukulX + jangkauanPukul);
+
+            if (hitKena) {
+                enemy.hp -= 20; // Kurangi darah musuh
+                playAudio(140, 0.15, 'sawtooth'); // Bunyi botol pecah di kepala!
+                
+                // Efek dorong mundur biar seru
+                if (player.arah === 'right') enemy.x += 30;
+                else enemy.x -= 30;
+            }
+
+            // Jika Musuh KO
+            if (enemy.hp <= 0) {
+                if (level < 10) {
+                    level++;
+                    playAudio(450, 0.3, 'sine');
+                    alert(`Hebat! ${enemy.nama} Tumbang. Lanjut Level ${level}!`);
+                    muatLevel();
+                } else {
+                    gameAktif = false;
+                    alert("TAMAT! Kamu adalah Jawara Botol Terkuat, DEWA BOTAK pun tumbang!");
+                    location.reload();
+                }
+            }
+        }
+
+        function update() {
+            if (!gameAktif) return;
+
+            // Kontrol Gerak Bebas (A / D atau Tombol Layar)
+            if (tombolDitekan['KeyA'] || tombolDitekan['ArrowLeft']) {
+                player.x -= player.speed;
+                player.arah = 'left';
+            }
+            if (tombolDitekan['KeyD'] || tombolDitekan['ArrowRight']) {
+                player.x += player.speed;
+                player.arah = 'right';
+            }
+
+            // Batasi karakter agar tidak keluar dari arena layar
+            if (player.x < 0) player.x = 0;
+            if (player.x > canvas.width - player.w) player.x = canvas.width - player.w;
+
+            // Kembalikan status memukul setelah animasi selesai
+            if (player.isPukul) {
+                player.pukulTimer--;
+                if (player.pukulTimer <= 0) player.isPukul = false;
+            }
+
+            // AI Musuh otomatis jalan mendekati player
+            if (enemy.x > player.x + player.w - 5) {
+                enemy.x -= enemy.speed;
+            } else if (enemy.x < player.x - enemy.w + 5) {
+                enemy.x += enemy.speed;
+            } else {
+                // Jika musuh menempel kita, kita kena damage
+                player.hp -= enemy.damage * 0.12;
+                if (Math.random() < 0.03) playAudio(90, 0.1, 'sawtooth'); // Efek suara saat terpukul
+
+                if (player.hp <= 0) {
+                    gameAktif = false;
+                    alert(`Kamu dikalahkan oleh ${enemy.name}! Jangan menyerah.`);
+                    location.reload();
+                }
+            }
+
+            perbaruiUI();
+        }
+
+        function draw() {
+            // Bersihkan Canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Gambar Jalan Aspal / Lantai (Di bagian paling bawah)
+            ctx.fillStyle = '#444';
+            ctx.fillRect(0, 350, canvas.width, 100);
+            ctx.fillStyle = '#ffcc00';
+            ctx.fillRect(0, 350, canvas.width, 5); // Garis kuning jalanan
+
+            // ================= GAMBAR PLAYER (SI BOTAK) =================
+            // 1. Badan (Baju Biru) - Terlihat utuh kotak besar
+            ctx.fillStyle = '#3498db';
+            ctx.fillRect(player.x, player.y, player.w, player.h);
+
+            // 2. Kepala Bulat Kulit (Botak) di atas badan
+            ctx.fillStyle = '#ffdbac';
+            ctx.beginPath();
+            ctx.arc(player.x + player.w / 2, player.y - 20, 22, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 3. Mata Hitam
+            ctx.fillStyle = '#000';
+            let letakMataX = player.arah === 'right' ? player.x + player.w - 14 : player.x + 10;
+            ctx.fillRect(letakMataX, player.y - 25, 5, 5);
+
+            // 4. Senjata Botol Kaca Hijau & Efek Kotak Merah Pukulan
+            ctx.fillStyle = '#2ecc71'; // Warna Hijau Botol
+            if (player.isPukul) {
+                // Animasi Mengayun ke Depan
+                if (player.arah === 'right') {
+                    ctx.fillRect(player.x + player.w, player.y + 25, 40, 14); // Botol maju ke kanan
+                    // Efek Indikator Merah Jangkauan Tebasan
+                    ctx.fillStyle = 'rgba(255, 0, 0, 0.3)';
+                    ctx.fillRect(player.x + player.w, player.y, 100, player.h);
+                } else {
+                    ctx.fillRect(player.x - 40, player.y + 25, 40, 14); // Botol maju ke kiri
+                    ctx.fillStyle = 'rgba(255, 0, 0, 0.3)';
+                    ctx.fillRect(player.x - 100, player.y, 100, player.h);
+                }
+            } else {
+                // Posisi standby botol tegak dipegang tangan
+                let letakBotolX = player.arah === 'right' ? player.x + player.w - 5 : player.x - 5;
+                ctx.fillRect(letakBotolX, player.y + 10, 12, 30);
+            }
+
+
+            // ================= GAMBAR MUSUH =================
+            // 1. Badan Musuh
+            ctx.fillStyle = enemy.warna;
+            ctx.fillRect(enemy.x, enemy.y, enemy.w, enemy.h);
+
+            // 2. Kepala Musuh
+            ctx.fillStyle = '#e0ac69';
+            ctx.beginPath();
+            ctx.arc(enemy.x + enemy.w / 2, enemy.y - 20, 22, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 3. Rambut Musuh (Biar membedakan dengan kita yang botak)
+            ctx.fillStyle = '#111';
+            ctx.fillRect(enemy.x + 5, enemy.y - 42, 40, 8);
+        }
+
+        // Fungsi Loop Utama
+        function loopGame() {
+            update();
+            draw();
+            if (gameAktif) {
+                requestAnimationFrame(loopGame);
+            }
+        }
+
+        // Render pertama kali buka agar layar tidak hitam kosong
+        muatLevel();
+        draw();
+    </script>
+</body>
+</html>
